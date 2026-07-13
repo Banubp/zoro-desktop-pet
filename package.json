@@ -1,0 +1,28 @@
+{
+  "name": "zoro-desktop-pet",
+  "productName": "Zoro",
+  "version": "1.0.0",
+  "description": "A pixel-art Zoro desktop pet who checks your writing with attitude.",
+  "main": "main.js",
+  "author": "Banu",
+  "license": "MIT",
+  "keywords": [
+    "desktop-pet",
+    "mascot",
+    "electron",
+    "spellcheck",
+    "pixel-art",
+    "windows"
+  ],
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-packager . Zoro --platform=win32 --arch=x64 --out=dist --overwrite --asar=false"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.0.2",
+    "electron": "^43.1.0"
+  },
+  "dependencies": {
+    "word-list": "^4.1.0"
+  }
+}

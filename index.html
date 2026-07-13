@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Zoro</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; }
+  html, body {
+    width: 100%; height: 100%;
+    background: transparent; overflow: hidden;
+    font-family: "Segoe UI", system-ui, sans-serif;
+  }
+  #root { position: absolute; inset: 0; }
+
+  /* ---------------- Zoro sprite (Mario-small, fits 60x60) ---------------- */
+  #zoro {
+    position: absolute;
+    right: 18px; bottom: 6px;
+    width: 56px; height: 60px;
+    cursor: grab;
+    transform-origin: 50% 100%;
+    animation: bob 3.4s ease-in-out infinite;
+  }
+  #zoro.dragging { cursor: grabbing; }
+  #zoro.slash { animation: lunge 0.5s cubic-bezier(.36,1.5,.6,1); }
+  #zoro.poke  { animation: poke 0.4s ease; }
+  @keyframes bob {
+    0%,100% { transform: translateY(0) rotate(var(--tilt,0deg)); }
+    50%     { transform: translateY(-3px) rotate(var(--tilt,0deg)); }
+  }
+  @keyframes lunge {
+    0%   { transform: translate(0,0) rotate(0); }
+    35%  { transform: translate(-12px,-5px) rotate(-8deg); }
+    60%  { transform: translate(5px,2px) rotate(4deg); }
+    100% { transform: translate(0,0) rotate(0); }
+  }
+  @keyframes poke { 0%,100% { transform: scale(1,1); } 40% { transform: scale(1.09,0.91); } }
+
+  #zoroCanvas {
+    display: block; margin: 0 auto;
+    width: 50px; height: 60px;
+    image-rendering: pixelated; image-rendering: crisp-edges;
+    filter: drop-shadow(0 3px 3px rgba(0,0,0,0.35));
+  }
+
+  /* suggestion badge */
+  #badge {
+    position: absolute; top: -2px; right: -2px;
+    width: 15px; height: 15px; border-radius: 50%;
+    background: #e0483b; color: #fff;
+    font-size: 10px; font-weight: 800; line-height: 15px; text-align: center;
+    border: 2px solid #0b0e13; display: none;
+    animation: badgePulse 1.1s ease-in-out infinite;
+  }
+  @keyframes badgePulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.18)} }
+
+  /* Zzz while napping */
+  #zzz {
+    position: absolute; right: 46px; bottom: 52px;
+    color: #9fd0ff; font-weight: 800; font-size: 13px;
+    opacity: 0; pointer-events: none;
+  }
+  #zzz.show { animation: zzz 2.2s ease-in-out infinite; }
+  @keyframes zzz {
+    0%   { opacity: 0; transform: translate(0,4px) scale(.7); }
+    30%  { opacity: 1; }
+    100% { opacity: 0; transform: translate(8px,-16px) scale(1.1); }
+  }
+
+  /* slash arc */
+  #slashFx {
+    position: absolute; right: -6px; top: -14px;
+    width: 82px; height: 82px; pointer-events: none; opacity: 0;
+  }
+  #slashFx.play { animation: slashArc 0.45s ease-out; }
+  @keyframes slashArc {
+    0%{opacity:0;transform:rotate(-40deg) scale(.4)} 30%{opacity:1}
+    100%{opacity:0;transform:rotate(35deg) scale(1.2)}
+  }
+
+  /* clash flash */
+  #flash {
+    position: absolute; inset: 0; pointer-events: none; opacity: 0;
+    background: radial-gradient(circle at 74% 82%, rgba(255,255,255,.95), rgba(255,255,255,0) 42%);
+  }
+  #flash.play { animation: flash 0.32s ease; }
+  @keyframes flash { 0%{opacity:0}45%{opacity:1}100%{opacity:0} }
+
+  /* King enemy */
+  #king {
+    position: absolute; right: 96px; bottom: 6px;
+    width: 60px; height: 74px; display: none; opacity: 0;
+  }
+  #king.enter { animation: kingEnter .35s ease forwards; }
+  #king.ko    { animation: kingKO .5s ease forwards; }
+  @keyframes kingEnter { from{opacity:0;transform:translateX(-40px)} to{opacity:1;transform:translateX(0)} }
+  @keyframes kingKO { from{opacity:1;transform:translateX(0) rotate(0)} to{opacity:0;transform:translateX(-140px) rotate(-38deg)} }
+  #kingCanvas {
+    width: 60px; height: 74px; image-rendering: pixelated;
+    filter: drop-shadow(0 4px 4px rgba(0,0,0,0.4));
+  }
+
+  /* ---------------- Speech bubble (small, subtle) ---------------- */
+  #bubble {
+    position: absolute; right: 8px; bottom: 74px;
+    max-width: 190px;
+    background: rgba(16,20,26,0.96); color: #eafbe0;
+    border: 1.5px solid #6cae3f;
+    font-size: 11.5px; font-weight: 600; line-height: 1.35;
+    padding: 6px 9px; border-radius: 9px;
+    box-shadow: 0 5px 14px rgba(0,0,0,0.4);
+    opacity: 0; transform: translateY(6px) scale(0.92);
+    transform-origin: bottom right;
+    transition: opacity .18s ease, transform .2s cubic-bezier(.34,1.56,.64,1);
+    pointer-events: none;
+  }
+  #bubble.show { opacity: 1; transform: translateY(0) scale(1); }
+  #bubble::after {
+    content: ""; position: absolute; right: 34px; bottom: -7px;
+    width: 11px; height: 11px; background: rgba(16,20,26,0.96);
+    border-right: 1.5px solid #6cae3f; border-bottom: 1.5px solid #6cae3f;
+    transform: rotate(45deg);
+  }
+
+  /* ---------------- Dojo pad ---------------- */
+  #dojoBtn {
+    position: absolute; right: 78px; bottom: 18px;
+    width: 26px; height: 26px; border-radius: 7px;
+    background: #14181f; color: #cfeeb6; border: 1.5px solid #6cae3f;
+    font-size: 13px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 3px 9px rgba(0,0,0,.4);
+  }
+  #dojoBtn:hover { background: #1c232c; }
+
+  #dojo {
+    position: absolute; right: 12px; bottom: 78px;
+    width: 320px; background: #10141a;
+    border: 1.5px solid #6cae3f; border-radius: 11px;
+    box-shadow: 0 12px 34px rgba(0,0,0,.55);
+    overflow: hidden; display: none; flex-direction: column;
+  }
+  #dojo.open { display: flex; }
+  .dojo-head {
+    background: linear-gradient(90deg,#2f7d34,#1d5122);
+    color: #f4f2ea; font-size: 11.5px; font-weight: 700;
+    padding: 6px 9px; display: flex; justify-content: space-between; align-items: center;
+  }
+  .dojo-head .x { cursor: pointer; opacity: .85; }
+  .editor { position: relative; height: 130px; }
+  #backdrop, #input {
+    position: absolute; inset: 0; padding: 8px 9px;
+    font: 12.5px/1.5 "Consolas","Courier New",monospace; letter-spacing: .2px;
+    border: 0; margin: 0; white-space: pre-wrap; word-wrap: break-word; overflow: auto;
+  }
+  #backdrop { color: transparent; pointer-events: none; background: #0b0e13; }
+  #backdrop mark {
+    color: transparent; background: transparent;
+    text-decoration: underline wavy #e0483b 1.5px; text-underline-offset: 2px;
+  }
+  #backdrop mark.grammar { text-decoration-color: #e2b93b; }
+  #input {
+    background: transparent; color: #dfe7d5; caret-color: #6cae3f;
+    resize: none; outline: none;
+  }
+  #input::placeholder { color: #556; }
+  .dojo-foot {
+    display: flex; align-items: center; gap: 7px;
+    padding: 7px 9px; background: #10141a; border-top: 1px solid #223;
+  }
+  .dojo-foot button {
+    font-size: 11.5px; font-weight: 700; cursor: pointer;
+    border-radius: 7px; padding: 5px 9px; border: 0;
+  }
+  #fixAll { background: #6cae3f; color: #0b1207; }
+  #fixAll:hover { background: #7bc24a; }
+  #checkClip { background: #223047; color: #cfe0f2; }
+  #checkClip:hover { background: #2b3c58; }
+  #count { margin-left: auto; font-size: 10.5px; color: #8fa; font-weight: 700; }
+</style>
+</head>
+<body>
+<div id="root">
+  <div id="flash"></div>
+  <div id="bubble"></div>
+
+  <button id="dojoBtn" class="interactive" title="Zoro's dojo (writing pad)">✎</button>
+
+  <div id="dojo" class="interactive">
+    <div class="dojo-head">
+      <span>⚔ ZORO'S DOJO — sharpen your words</span>
+      <span class="x" id="closeDojo">✕</span>
+    </div>
+    <div class="editor">
+      <div id="backdrop"><div id="highlights"></div></div>
+      <textarea id="input" spellcheck="false" placeholder="Type here. I'll spot the sloppy words — then poke me to fix 'em."></textarea>
+    </div>
+    <div class="dojo-foot">
+      <button id="fixAll">⚔ Fix all</button>
+      <button id="checkClip">📋 Check clipboard</button>
+      <span id="count"></span>
+    </div>
+  </div>
+
+  <div id="king"><canvas id="kingCanvas" width="36" height="44"></canvas></div>
+
+  <div id="zzz">z z</div>
+
+  <div id="zoro" class="interactive">
+    <svg id="slashFx" viewBox="0 0 100 100">
+      <path d="M12 20 Q 80 30 90 88" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" opacity="0.95"/>
+      <path d="M20 12 Q 78 40 84 92" stroke="#bff" stroke-width="2" fill="none" stroke-linecap="round"/>
+    </svg>
+    <span id="badge">!</span>
+    <canvas id="zoroCanvas" width="40" height="48"></canvas>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+   PIXEL ZORO  (procedural, 40x48 grid)
+   ============================================================ */
+const cv = document.getElementById('zoroCanvas');
+const ctx = cv.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+
+const C = {
+  hair:'#6cae3f', hairD:'#4f8a2a', hairL:'#8fce5c',
+  skin:'#f0c090', skinD:'#d49a63', scar:'#9a5330',
+  eye:'#20242a', white:'#f4f2ea', whiteD:'#cbc8bd',
+  sash:'#2f7d34', sashD:'#245e28', sashL:'#3fa04a',
+  pants:'#39424e', pantsD:'#28303a', boot:'#181b20',
+  gold:'#e2b93b', hiltW:'#efe9d8', hiltR:'#b23b30', hiltK:'#20242a',
+  sheath:'#141414', band:'#141414', mouth:'#7a3b2a',
+};
+function P(x,y,w,h,c){ ctx.fillStyle=c; ctx.fillRect(x,y,w,h); }
+
+function drawSwords(){
+  P(11,29,3,2,C.sheath); P(11,31,3,2,C.sheath); P(11,33,3,2,C.sheath);
+  P(9,28,2,2,C.gold);    P(9,30,2,2,C.gold);    P(9,32,2,2,C.gold);
+  P(4,28,5,1,C.hiltW);   P(4,30,5,1,C.hiltR);   P(4,32,5,1,C.hiltK);
+  P(3,28,1,1,C.gold);    P(3,30,1,1,C.gold);    P(3,32,1,1,C.gold);
+}
+
+function drawZoroSleeping(){
+  // seated, slumped — the way Zoro naps
+  P(8,40,24,5,C.pants); P(8,44,24,1,C.pantsD); P(11,38,18,3,C.pants);   // crossed legs
+  P(7,39,26,1,C.sheath); P(5,38,4,2,C.hiltW); P(4,38,1,2,C.gold); P(31,39,3,1,C.gold); // swords across lap
+  P(13,27,14,12,C.white); P(25,27,2,12,C.whiteD);                        // slumped torso
+  P(13,34,14,5,C.sash); P(13,34,14,1,C.sashL); P(13,37,14,1,C.sashD);
+  P(11,30,3,8,C.skin); P(11,37,3,1,C.skinD);                             // arms on lap
+  P(26,30,3,8,C.skin); P(26,37,3,1,C.skinD);
+  P(15,18,12,10,C.skin); P(25,18,1,10,C.skinD);                          // drooped head
+  P(14,14,13,5,C.hair); P(14,14,13,1,C.hairL);
+  P(14,18,1,3,C.hair); P(26,18,1,3,C.hair);
+  P(15,13,2,1,C.hair); P(19,12,3,2,C.hair); P(23,13,2,1,C.hair);
+  P(14,18,13,1,C.hairD);
+  P(16,23,3,1,C.eye); P(21,23,3,1,C.eye);                                // closed eyes
+  P(17,20,1,4,C.scar);
+  P(20,25,3,2,C.mouth);                                                  // relaxed mouth (snore)
+  P(27,21,1,1,C.gold); P(27,23,1,1,C.gold);
+}
+
+function drawZoro(o){
+  o = o || {};
+  ctx.clearRect(0,0,40,48);
+
+  if (o.sleep) { drawZoroSleeping(); return; }
+
+  drawSwords();
+
+  P(15,34,4,10,C.pants); P(21,34,4,10,C.pants); P(23,34,2,10,C.pantsD);
+  P(15,44,4,3,C.boot);   P(21,44,4,3,C.boot);
+
+  P(13,21,14,13,C.white); P(25,21,2,13,C.whiteD);
+  P(18,21,4,6,C.skin);    P(19,27,2,1,C.skinD);
+
+  P(13,28,14,6,C.sash); P(13,28,14,1,C.sashL); P(13,31,14,1,C.sashD); P(19,28,1,6,C.sashD);
+
+  P(11,22,2,9,C.skin); P(11,29,2,2,C.skinD);
+  P(27,22,2,9,C.skin); P(27,29,2,2,C.skinD);
+
+  P(18,19,4,3,C.skin);
+  P(14,10,12,10,C.skin); P(25,10,1,10,C.skinD);
+
+  const bandana = o.bandana || o.alert;
+  if (bandana) {
+    P(13,6,13,4,C.hair); P(13,6,13,1,C.hairL);
+    P(13,10,14,3,C.band);
+    P(9,11,4,2,C.band);  P(6,12,3,3,C.band);
+  } else {
+    P(13,5,13,6,C.hair); P(13,5,13,1,C.hairL);
+    P(13,10,1,4,C.hair); P(25,10,1,4,C.hair);
+    P(14,4,2,1,C.hair);  P(18,3,3,2,C.hair); P(22,4,2,1,C.hair);
+    P(13,10,13,1,C.hairD);
+  }
+
+  P(14,13,3,1,C.hairD); P(21,13,4,1,C.hairD);
+
+  P(15,15,4,1,C.eye); P(16,11,1,8,C.scar);
+  if (o.blink) { P(22,14,3,3,C.skin); P(22,15,3,1,C.eye); }
+  else { P(22,14,3,3,C.white); P(23,15,2,2,C.eye); }
+
+  P(26,15,1,1,C.gold); P(26,17,1,1,C.gold); P(26,19,1,1,C.gold);
+
+  if (o.mouthOpen) P(19,18,4,2,C.eye);
+  else P(19,18,3,1,C.mouth);
+
+  if (o.bandana) {          // raised katana mid-slash
+    P(29,10,1,12,'#e9e9e9'); P(30,9,1,12,'#cfcfcf');
+    P(28,21,3,1,C.gold); P(28,22,2,3,C.hiltK);
+  } else if (o.alert) {     // sword drawn, pointing right — at YOU
+    P(29,24,10,1,'#e9e9e9'); P(29,25,10,1,'#cfcfcf'); P(39,24,1,2,'#ffffff');
+    P(27,23,2,3,C.hiltK); P(27,24,1,1,C.gold);
+  }
+}
+
+/* ---------------- King (enemy) ---------------- */
+const kcv = document.getElementById('kingCanvas');
+const kctx = kcv.getContext('2d');
+kctx.imageSmoothingEnabled = false;
+function KP(x,y,w,h,c){ kctx.fillStyle=c; kctx.fillRect(x,y,w,h); }
+function drawKing(){
+  kctx.clearRect(0,0,36,44);
+  const K={d:'#242028',d2:'#17141a',mask:'#c9ccd4',msh:'#9aa0ab',eye:'#e0483b',
+           fl:'#4aa3ff',fl2:'#9fd0ff',red:'#7a2230'};
+  KP(2,15,5,12,K.red); KP(29,15,5,12,K.red);        // wings
+  KP(7,18,4,10,K.red); KP(25,18,4,10,K.red);        // cloak
+  KP(9,18,18,20,K.d);  KP(9,18,18,2,K.d2);          // body
+  KP(11,38,4,5,K.d2);  KP(21,38,4,5,K.d2);          // legs
+  KP(12,7,12,12,K.mask); KP(12,7,12,2,K.msh); KP(22,9,2,10,K.msh); // mask
+  KP(14,12,3,2,K.eye); KP(19,12,3,2,K.eye);         // angry eyes
+  KP(14,16,8,1,K.d2);                                // grill
+  KP(11,3,2,5,K.d2); KP(23,3,2,5,K.d2);             // horns
+  KP(13,1,2,3,K.fl); KP(17,0,2,3,K.fl2); KP(21,1,2,3,K.fl); // flames
+}
+
+let blinking = false, pose = {};
+function render(){ drawZoro({ ...pose, blink: blinking }); }
+render();
+
+(function blinkLoop(){
+  setTimeout(() => {
+    if (!pose.sleep) { blinking = true; render();
+      setTimeout(() => { blinking = false; render(); }, 120); }
+    blinkLoop();
+  }, 2400 + Math.random()*3400);
+})();
+
+/* ============================================================
+   VOICE
+   ============================================================ */
+const zoroEl  = document.getElementById('zoro');
+const bubble  = document.getElementById('bubble');
+const slashFx = document.getElementById('slashFx');
+const flash   = document.getElementById('flash');
+const badge   = document.getElementById('badge');
+const zzz     = document.getElementById('zzz');
+const king    = document.getElementById('king');
+
+const LINES = {
+  greet: ["Hmph. You woke me up.", "Oi. Back to it, are we?", "...I was resting my sword arm."],
+  poke:  ["Oi. Don't poke me.", "You wanna spar?", "Tch.", "...Which way's the kitchen?"],
+  idle:  ["...", "*resting*", "Nothing to cut. Boring."],
+  nudge: [
+    "*draws sword* That word's an insult. Poke me — I'll cut it.",
+    "Oi, dummy. *points blade* Fix that word. Or I will. Click me.",
+    "Tch. Sloppy cut in your sentence. Poke me, I'll slice it clean.",
+    "This typo dies by my blade. Click me to cut it.",
+    "*sword drawn* Correct it — or poke me and it's done.",
+  ],
+  fixed: ["One cut. Clean.", "Hmph. Better.", "Sharp now. Don't get cocky.", "Done. Weakling words, gone."],
+  wake:  ["...Five more minutes.", "Hm? I'm awake. I was awake.", "Don't wake a swordsman.", "...I wasn't sleeping."],
+};
+const pick = a => a[Math.floor(Math.random()*a.length)];
+
+let bubbleTimer;
+function say(text, ms){
+  if (!text) { bubble.classList.remove('show'); return; }
+  bubble.textContent = text;
+  bubble.classList.add('show');
+  clearTimeout(bubbleTimer);
+  bubbleTimer = setTimeout(() => bubble.classList.remove('show'), ms || 2600);
+}
+
+function slash(shout){
+  pose = { bandana:true, mouthOpen:true }; render();
+  zoroEl.classList.remove('slash'); void zoroEl.offsetWidth; zoroEl.classList.add('slash');
+  slashFx.classList.remove('play'); void slashFx.offsetWidth; slashFx.classList.add('play');
+  if (shout) say(shout);
+  setTimeout(() => { if (!pose.sleep) { pose = {}; render(); } }, 520);
+}
+
+/* ============================================================
+   WRITING CHECKER
+   ============================================================ */
+const MISSPELL = {
+  teh:"the", recieve:"receive", recieved:"received", seperate:"separate",
+  definately:"definitely", definetly:"definitely", occured:"occurred", occuring:"occurring",
+  untill:"until", begining:"beginning", beleive:"believe", calender:"calendar",
+  concious:"conscious", embarass:"embarrass", enviroment:"environment", existance:"existence",
+  goverment:"government", grammer:"grammar", independant:"independent", occassion:"occasion",
+  persistant:"persistent", priviledge:"privilege", reccomend:"recommend", recomend:"recommend",
+  refered:"referred", refering:"referring", relevent:"relevant", succesful:"successful",
+  succesfully:"successfully", tommorow:"tomorrow", truely:"truly", wich:"which", wierd:"weird",
+  accomodate:"accommodate", acheive:"achieve", adress:"address", alot:"a lot", arguement:"argument",
+  becuase:"because", completly:"completely", dissapoint:"disappoint", experiance:"experience",
+  finaly:"finally", foriegn:"foreign", freind:"friend", gaurd:"guard", happend:"happened",
+  harrass:"harass", immediatly:"immediately", knowlege:"knowledge", liason:"liaison",
+  maintainance:"maintenance", neccessary:"necessary", noticable:"noticeable", occurance:"occurrence",
+  perseverence:"perseverance", posession:"possession", prefered:"preferred", rythm:"rhythm",
+  suprise:"surprise", thier:"their", threshhold:"threshold", tounge:"tongue", twelth:"twelfth",
+  vaccum:"vacuum", wellcome:"welcome", writting:"writing", becomming:"becoming", comming:"coming",
+  runing:"running", stoped:"stopped", planing:"planning", writen:"written", similiar:"similar",
+  basicly:"basically", carefull:"careful", usefull:"useful", greatfull:"grateful",
+  apparant:"apparent", commited:"committed", curiousity:"curiosity", desicion:"decision",
+  diffrent:"different", eaisly:"easily", fourty:"forty", hieght:"height", paralel:"parallel",
+  questionaire:"questionnaire", religous:"religious", restarant:"restaurant", speach:"speech",
+  tendancy:"tendency", varient:"variant", visable:"visible", volunteeer:"volunteer",
+  dont:"don't", cant:"can't", wont:"won't", im:"I'm", youre:"you're", ive:"I've",
+  doesnt:"doesn't", didnt:"didn't", isnt:"isn't", wasnt:"wasn't", couldnt:"couldn't",
+  shouldnt:"shouldn't", wouldnt:"wouldn't", hasnt:"hasn't", havent:"haven't", thats:"that's",
+  whats:"what's",
+};
+function matchCase(src, repl){
+  if (src === src.toUpperCase() && src.length > 1) return repl.toUpperCase();
+  if (src[0] === src[0].toUpperCase()) return repl[0].toUpperCase() + repl.slice(1);
+  return repl;
+}
+// don't flag common dev/design words as typos
+const TECH_OK = new Set(['figma','json','html','http','https','node','nodejs','electron',
+  'github','gitlab','webpack','vite','frontend','backend','localhost','async','await',
+  'todo','todos','repo','repos','zoro','npm','vscode','api','apis','ux','ui']);
+const DICT = (window.zoro && window.zoro.correct && window.zoro.dictSize > 0) ? window.zoro.correct : null;
+
+function check(text){
+  const issues = [];
+  const wre = /[A-Za-z']+/g; let m;
+  while ((m = wre.exec(text))) {
+    const w = m[0], key = w.toLowerCase().replace(/^'+|'+$/g,'');
+    if (MISSPELL[key]) {
+      issues.push({ start:m.index, end:m.index+w.length, bad:w, good:matchCase(w, MISSPELL[key]), type:'spell' });
+    } else if (w === 'i') {
+      issues.push({ start:m.index, end:m.index+1, bad:'i', good:'I', type:'grammar' });
+    } else if (DICT && /^[a-z]{4,}$/.test(w) && !TECH_OK.has(w)) {
+      const res = DICT(w);                          // full-dictionary check
+      if (!res.known && res.suggestion && res.suggestion !== w) {
+        issues.push({ start:m.index, end:m.index+w.length, bad:w, good:res.suggestion, type:'spell' });
+      }
+    }
+  }
+  const rule = (re, mk, type) => { let r; while ((r = re.exec(text))) issues.push({ start:r.index, end:r.index+r[0].length, bad:r[0], good:mk(r), type }); };
+  rule(/\b(could|would|should|must|might)\s+of\b/gi, r => r[1]+' have', 'grammar');
+  rule(/\b(\w+)\s+\1\b/gi, r => r[1], 'grammar');
+  rule(/ {2,}/g, () => ' ', 'grammar');
+  rule(/\s+([,.!?;:])/g, r => r[1], 'grammar');
+  issues.sort((a,b) => a.start - b.start);
+  const out = []; let last = -1;
+  for (const i of issues) if (i.start >= last) { out.push(i); last = i.end; }
+  return out;
+}
+
+const input      = document.getElementById('input');
+const backdrop   = document.getElementById('backdrop');
+const highlights = document.getElementById('highlights');
+const countEl    = document.getElementById('count');
+const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+function renderHighlights(text, issues){
+  let html = '', pos = 0;
+  for (const i of issues) {
+    html += esc(text.slice(pos, i.start));
+    html += `<mark class="${i.type}">${esc(text.slice(i.start, i.end))}</mark>`;
+    pos = i.end;
+  }
+  highlights.innerHTML = html + esc(text.slice(pos)) + '\n';
+}
+
+let currentIssues = [], hadIssues = false, lastNudge = 0;
+function updateBadge(){
+  badge.style.display = (currentIssues.length && !napping) ? 'block' : 'none';
+}
+function react(){
+  updateBadge();
+  if (currentIssues.length === 0) {
+    if (hadIssues) say(pick(LINES.fixed));
+    hadIssues = false;
+    if (!napping && !fighting) { pose = {}; render(); }   // sheathe the sword
+    return;
+  }
+  // typo present → draw sword and point at it
+  if (!napping && !fighting) { pose = { alert:true }; render(); }
+  const now = Date.now();
+  if ((!hadIssues || now - lastNudge > 7000) && !napping && !fighting) {
+    say(pick(LINES.nudge), 3600);
+    lastNudge = now;
+  }
+  hadIssues = true;
+}
+function scan(){
+  const text = input.value;
+  currentIssues = check(text);
+  renderHighlights(text, currentIssues);
+  countEl.textContent = currentIssues.length
+    ? currentIssues.length + (currentIssues.length === 1 ? ' sloppy cut' : ' sloppy cuts') : 'clean';
+  react();
+}
+function applyFixes(list){
+  let text = input.value;
+  [...list].sort((a,b) => b.start - a.start).forEach(i => { text = text.slice(0,i.start) + i.good + text.slice(i.end); });
+  input.value = text; scan();
+}
+
+input.addEventListener('input', scan);
+input.addEventListener('scroll', () => { backdrop.scrollTop = input.scrollTop; backdrop.scrollLeft = input.scrollLeft; });
+document.getElementById('fixAll').addEventListener('click', () => {
+  if (currentIssues.length) { applyFixes(currentIssues); slash("One cut."); }
+  else say(pick(LINES.fixed));
+});
+document.getElementById('checkClip').addEventListener('click', async () => {
+  if (!window.zoro || !window.zoro.readClipboard) return;
+  const text = await window.zoro.readClipboard();
+  if (!text || !text.trim()) { say("Clipboard's empty. Nothing to cut."); return; }
+  input.value = text; openDojo(); scan();
+  if (!currentIssues.length) say("Clean. Copy something sloppier.");
+});
+
+/* dojo open/close */
+const dojo = document.getElementById('dojo');
+function openDojo(){ dojo.classList.add('open'); setTimeout(() => input.focus(), 40); }
+function closeDojo(){ dojo.classList.remove('open'); }
+document.getElementById('dojoBtn').addEventListener('click', () => dojo.classList.contains('open') ? closeDojo() : openDojo());
+document.getElementById('closeDojo').addEventListener('click', closeDojo);
+
+/* ============================================================
+   NAP  (sleep on the taskbar)
+   ============================================================ */
+let napping = false, napTimer = null;
+function startNap(){
+  if (napping || fighting || dojo.classList.contains('open') || currentIssues.length) return;
+  napping = true;
+  window.zoro && window.zoro.nap();
+  pose = { sleep:true }; render();
+  zoroEl.style.animation = 'none';
+  zzz.classList.add('show');
+  say(null); updateBadge();
+  clearTimeout(napTimer);
+  napTimer = setTimeout(() => wake(true), 20000 + Math.random()*22000);
+}
+function wake(quiet){
+  if (!napping) return;
+  napping = false; clearTimeout(napTimer);
+  zzz.classList.remove('show');
+  window.zoro && window.zoro.wake();
+  pose = {}; render();
+  zoroEl.style.animation = '';
+  updateBadge();
+  if (!quiet) say(pick(LINES.wake));
+}
+
+/* ============================================================
+   FIGHT  (King of Hell)
+   ============================================================ */
+const wait = ms => new Promise(r => setTimeout(r, ms));
+let fighting = false;
+async function fight(){
+  if (fighting || napping) return;
+  fighting = true;
+  drawKing();
+  king.style.display = 'block';
+  king.classList.remove('ko'); king.classList.add('enter');
+  await wait(360);
+  slash("King of Hell!");
+  await wait(170);
+  flash.classList.remove('play'); void flash.offsetWidth; flash.classList.add('play');
+  await wait(200);
+  king.classList.remove('enter'); king.classList.add('ko');
+  await wait(500);
+  king.classList.remove('ko'); king.style.display = 'none';
+  pose = {}; render();
+  await wait(220);
+  say("...Nothing happened.");
+  fighting = false;
+  if (currentIssues.length) { pose = { alert:true }; render(); }  // back on guard if typos remain
+}
+
+/* menu / idle actions from the tray/right-click/idle timer */
+window.zoro && window.zoro.onAction && window.zoro.onAction((name) => {
+  if (name === 'fight') { if (napping) wake(true); fight(); }
+  else if (name === 'nap') startNap();
+});
+
+/* ============================================================
+   APP AWARENESS  — Zoro reacts to what you open
+   ============================================================ */
+const APP_LINES = {
+  figma:      "Tch. Designing again? Make every line a clean cut.",
+  cmd:        "Coding clutch, huh. Don't get lost in there — that's my job.",
+  powershell: "Command line? Bold. Slice through those commands.",
+  windowsterminal: "Terminal's open. Cut the bugs, not corners.",
+  code:       "Writing code? Hunt every bug down like an enemy.",
+  devenv:     "Coding again. Focus your strikes.",
+  cursor:     "Vibe coding, huh. Still — no sloppy cuts.",
+  chrome:     "Browsing? A swordsman doesn't wander... much.",
+  msedge:     "Edge, huh. Don't get lost in the tabs.",
+  firefox:    "Surfing again? Stay sharp.",
+  brave:      "Browsing. Fine. Don't lose the day to it.",
+  spotify:    "Music? Good. Sharpens the blade.",
+  discord:    "Talking instead of training?",
+  slack:      "Work chatter. Keep it short.",
+  whatsapp:   "Texting? Watch your spelling — I'm watching too.",
+  winword:    "Words. Keep 'em sharp — I'll catch the typos.",
+  excel:      "Numbers? Cut clean through those rows.",
+  powerpnt:   "Slides. Land 'em like a finishing blow.",
+  photoshop:  "Making art? Precision. Like a cut.",
+  illustrator:"Vectors. Clean lines. I respect that.",
+  blender:    "3D? Sculpt it like a blade.",
+  notepad:    "Plain notes? Simple. I like simple.",
+  obsidian:   "Notes again. Don't lose the thread.",
+  steam:      "Games? ...Fine. One match. Then train.",
+  explorer:   "Lost in your files? ...I know the feeling.",
+};
+let lastApp = '', lastAppTime = 0;
+window.zoro && window.zoro.onForeground && window.zoro.onForeground((raw) => {
+  const key = (raw || '').toLowerCase();
+  if (!key || key === 'electron' || key === 'zoro') return;    // ignore ourselves
+  const line = APP_LINES[key];
+  if (!line) { lastApp = key; return; }                        // stay quiet on unknown apps
+  const now = Date.now();
+  if (key === lastApp && now - lastAppTime < 180000) return;    // don't repeat within 3 min
+  lastApp = key; lastAppTime = now;
+  if (napping) wake(true);
+  if (fighting || dojo.classList.contains('open')) return;
+  say(line, 3400);
+});
+
+/* ============================================================
+   DESKTOP-PET PLUMBING
+   ============================================================ */
+if (window.zoro && window.zoro.onCursor) {
+  window.zoro.onCursor((d) => {
+    const r = zoroEl.getBoundingClientRect();
+    const cx = d.win.x + r.left + r.width/2;
+    const cy = d.win.y + r.top + r.height/2;
+    const dx = d.x - cx, dy = d.y - cy;
+    if (napping) { if (Math.hypot(dx,dy) < 90) wake(); return; }
+    zoroEl.style.setProperty('--tilt', Math.max(-6, Math.min(6, dx/60)).toFixed(2)+'deg');
+  });
+}
+
+// Report Zoro's clickable rectangles to main, which decides click-through by
+// comparing them against the real cursor position (robust — can't get stuck).
+let dragging = false;
+function sendHotzones(){
+  if (!window.zoro || !window.zoro.hotzones) return;
+  const PAD = 6;   // a little slack so he's easy to grab and doesn't edge-flicker
+  const zones = [];
+  document.querySelectorAll('.interactive').forEach((el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0)
+      zones.push({ x: r.left - PAD, y: r.top - PAD, w: r.width + 2 * PAD, h: r.height + 2 * PAD });
+  });
+  window.zoro.hotzones(zones);
+}
+sendHotzones();
+setInterval(sendHotzones, 500);           // cheap safety resend for any layout change
+
+let down = false, moved = false, sx = 0, sy = 0;
+zoroEl.addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return;
+  down = true; moved = false; dragging = true; sx = e.screenX; sy = e.screenY;
+  zoroEl.classList.add('dragging');
+  window.zoro && window.zoro.dragStart();
+});
+window.addEventListener('mousemove', (e) => {
+  if (down && Math.abs(e.screenX-sx)+Math.abs(e.screenY-sy) > 5) moved = true;
+});
+window.addEventListener('mouseup', () => {
+  if (!down) return;
+  down = false; dragging = false;
+  zoroEl.classList.remove('dragging');
+  window.zoro && window.zoro.dragEnd();
+  if (moved) return;
+  if (napping) { wake(); return; }
+  if (fighting) return;
+  if (currentIssues.length) { applyFixes(currentIssues); slash("One cut."); return; }
+  zoroEl.classList.remove('poke'); void zoroEl.offsetWidth; zoroEl.classList.add('poke');
+  say(pick(LINES.poke));
+});
+
+window.addEventListener('contextmenu', (e) => { e.preventDefault(); window.zoro && window.zoro.contextMenu(); });
+
+/* rare, quiet ambient life */
+setInterval(() => {
+  if (!napping && !fighting && !dojo.classList.contains('open') && !bubble.classList.contains('show')
+      && !currentIssues.length && Math.random() < 0.15) say(pick(LINES.idle));
+}, 45000);
+setInterval(() => { if (Math.random() < 0.28) startNap(); }, 70000);
+// (King fights are triggered by the main process after 30s of PC idle)
+
+setTimeout(() => say(pick(LINES.greet)), 900);
+</script>
+</body>
+</html>
